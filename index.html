@@ -201,6 +201,22 @@
       border-color: var(--primary);
     }
 
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .checkbox-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin: 0;
+      accent-color: var(--primary);
+    }
+
     .date-row {
       display: flex;
       align-items: center;
@@ -344,7 +360,7 @@
   <main class="app">
     <header>
       <h1>Stempel Foto</h1>
-      <p> Note: Diproses sepenuhnya di HP tanpa internet. Foto tidak dikirim ke server mana pun.</p>
+      <p>Note: Diproses sepenuhnya di HP tanpa internet. Foto tidak dikirim ke server mana pun.</p>
     </header>
 
     <section class="card" aria-label="Pilih foto">
@@ -375,7 +391,7 @@
           id="recipientInput"
           maxlength="60"
           autocomplete="off"
-          placeholder="Contoh: PT Indonesia"
+          placeholder="Contoh: PT Contoh Indonesia"
         >
       </div>
 
@@ -385,14 +401,14 @@
       </div>
 
       <details>
-        <summary>Atur tampilan stempel (opsional)</summary>
+        <summary>Atur tampilan stempel &amp; proteksi AI (opsional)</summary>
         <div class="options-body">
           <div class="field">
             <div class="range-header">
               <label for="opacityInput">Transparansi teks</label>
-              <span id="opacityValue">32%</span>
+              <span id="opacityValue">38%</span>
             </div>
-            <input type="range" id="opacityInput" min="12" max="60" step="1" value="32">
+            <input type="range" id="opacityInput" min="15" max="60" step="1" value="38">
           </div>
 
           <div class="field">
@@ -411,6 +427,16 @@
               <option value="red">Merah</option>
             </select>
           </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="gridToggle" checked>
+            <span>Tambahkan garis silang tipis (anti-hapus AI)</span>
+          </label>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="jitterToggle" checked>
+            <span>Acak sedikit posisi &amp; sudut teks (anti-hapus AI)</span>
+          </label>
         </div>
       </details>
     </section>
@@ -438,7 +464,7 @@
     </section>
 
     <p class="footnote">
-      Hasil disimpan ulang sebagai JPEG baru sehingga metadata kamera asli (seperti lokasi GPS) otomatis terhapus. Pastikan tetap berhati-hati sebelum mengirim foto identitas.
+      Hasil disimpan ulang sebagai JPEG baru (kualitas 86%) sehingga metadata kamera asli terhapus dan piksel stempel lebih menyatu dengan foto. Pastikan tetap berhati-hati sebelum mengirim foto identitas.
     </p>
   </main>
 
@@ -447,7 +473,7 @@
       'use strict';
 
       var MAX_DIMENSION = 2000;
-      var JPEG_QUALITY = 0.92;
+      var JPEG_QUALITY = 0.86;
       var MONTHS_ID = [
         'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
         'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
@@ -465,6 +491,8 @@
       var sizeInput = document.getElementById('sizeInput');
       var sizeValue = document.getElementById('sizeValue');
       var colorInput = document.getElementById('colorInput');
+      var gridToggle = document.getElementById('gridToggle');
+      var jitterToggle = document.getElementById('jitterToggle');
       var previewEmpty = document.getElementById('previewEmpty');
       var previewCanvas = document.getElementById('previewCanvas');
       var statusMsg = document.getElementById('statusMsg');
@@ -592,6 +620,11 @@
         previewCanvas.height = targetH;
       }
 
+      function seededRandom(seed) {
+        var x = Math.sin(seed * 9137.53 + 12.9898) * 43758.5453;
+        return x - Math.floor(x);
+      }
+
       function renderWatermark() {
         if (!hasImage) {
           return;
@@ -621,6 +654,49 @@
         var scale = Number(sizeInput.value) / 100;
         var fontSize = Math.max(12, Math.round(minSide * 0.032 * scale));
 
+        var alpha = Number(opacityInput.value) / 100;
+        var mode = colorInput.value;
+        var fillColor;
+        var strokeColor;
+        var lineColor;
+
+        if (mode === 'light') {
+          fillColor = 'rgba(255, 255, 255, ' + alpha + ')';
+          strokeColor = 'rgba(0, 0, 0, ' + (alpha * 0.45).toFixed(3) + ')';
+          lineColor = 'rgba(255, 255, 255, ' + (alpha * 0.38).toFixed(3) + ')';
+        } else if (mode === 'red') {
+          fillColor = 'rgba(180, 35, 24, ' + alpha + ')';
+          strokeColor = 'rgba(255, 255, 255, ' + (alpha * 0.4).toFixed(3) + ')';
+          lineColor = 'rgba(180, 35, 24, ' + (alpha * 0.35).toFixed(3) + ')';
+        } else {
+          fillColor = 'rgba(15, 23, 42, ' + alpha + ')';
+          strokeColor = 'rgba(255, 255, 255, ' + (alpha * 0.5).toFixed(3) + ')';
+          lineColor = 'rgba(15, 23, 42, ' + (alpha * 0.32).toFixed(3) + ')';
+        }
+
+        var halfSpan = Math.hypot(w, h) / 2;
+
+        if (gridToggle.checked) {
+          ctx.save();
+          ctx.translate(w / 2, h / 2);
+          ctx.rotate(-30 * Math.PI / 180);
+          ctx.strokeStyle = lineColor;
+          ctx.lineWidth = Math.max(1, Math.round(minSide * 0.0018));
+
+          var gridStep = Math.max(28, Math.round(minSide * 0.065));
+          ctx.beginPath();
+          for (var gy = -halfSpan; gy <= halfSpan; gy += gridStep) {
+            ctx.moveTo(-halfSpan, gy);
+            ctx.lineTo(halfSpan, gy);
+          }
+          for (var gx = -halfSpan; gx <= halfSpan; gx += gridStep) {
+            ctx.moveTo(gx, -halfSpan);
+            ctx.lineTo(gx, halfSpan);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
         ctx.save();
         ctx.font = '700 ' + fontSize + 'px ' + FONT_FAMILY;
 
@@ -649,24 +725,8 @@
 
         var lineHeight = fontSize * 1.28;
         var blockHeight = lines.length * lineHeight;
-        var stepX = Math.max(maxTextWidth + fontSize * 2.4, minSide * 0.42);
-        var stepY = blockHeight + fontSize * 2.8;
-
-        var alpha = Number(opacityInput.value) / 100;
-        var mode = colorInput.value;
-        var fillColor;
-        var strokeColor;
-
-        if (mode === 'light') {
-          fillColor = 'rgba(255, 255, 255, ' + alpha + ')';
-          strokeColor = 'rgba(0, 0, 0, ' + (alpha * 0.45).toFixed(3) + ')';
-        } else if (mode === 'red') {
-          fillColor = 'rgba(180, 35, 24, ' + alpha + ')';
-          strokeColor = 'rgba(255, 255, 255, ' + (alpha * 0.4).toFixed(3) + ')';
-        } else {
-          fillColor = 'rgba(15, 23, 42, ' + alpha + ')';
-          strokeColor = 'rgba(255, 255, 255, ' + (alpha * 0.5).toFixed(3) + ')';
-        }
+        var stepX = Math.max(maxTextWidth + fontSize * 2.2, minSide * 0.4);
+        var stepY = blockHeight + fontSize * 2.5;
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -675,21 +735,32 @@
         ctx.lineWidth = Math.max(1, fontSize * 0.06);
         ctx.lineJoin = 'round';
 
-        var halfSpan = Math.hypot(w, h) / 2;
-
         ctx.translate(w / 2, h / 2);
         ctx.rotate(-30 * Math.PI / 180);
 
+        var useJitter = jitterToggle.checked;
         var rowIndex = 0;
+        var seed = 1;
+
         for (var y = -halfSpan - stepY; y <= halfSpan + stepY; y += stepY) {
           var xOffset = (rowIndex % 2 === 1) ? stepX / 2 : 0;
           for (var x = -halfSpan - stepX; x <= halfSpan + stepX; x += stepX) {
-            var startY = y - ((lines.length - 1) * lineHeight) / 2;
+            var jx = useJitter ? (seededRandom(seed++) - 0.5) * fontSize * 1.1 : 0;
+            var jy = useJitter ? (seededRandom(seed++) - 0.5) * fontSize * 0.9 : 0;
+            var jRot = useJitter ? (seededRandom(seed++) - 0.5) * (8 * Math.PI / 180) : 0;
+
+            ctx.save();
+            ctx.translate(x + xOffset + jx, y + jy);
+            if (jRot !== 0) {
+              ctx.rotate(jRot);
+            }
+            var startY = -((lines.length - 1) * lineHeight) / 2;
             for (var lineIdx = 0; lineIdx < lines.length; lineIdx++) {
               var ly = startY + lineIdx * lineHeight;
-              ctx.strokeText(lines[lineIdx], x + xOffset, ly);
-              ctx.fillText(lines[lineIdx], x + xOffset, ly);
+              ctx.strokeText(lines[lineIdx], 0, ly);
+              ctx.fillText(lines[lineIdx], 0, ly);
             }
+            ctx.restore();
           }
           rowIndex++;
         }
@@ -875,11 +946,13 @@
         photoInput.value = '';
         purposeInput.value = '';
         recipientInput.value = '';
-        opacityInput.value = '32';
-        opacityValue.textContent = '32%';
+        opacityInput.value = '38';
+        opacityValue.textContent = '38%';
         sizeInput.value = '100';
         sizeValue.textContent = '100%';
         colorInput.value = 'dark';
+        gridToggle.checked = true;
+        jitterToggle.checked = true;
 
         sourceCanvas.width = 0;
         sourceCanvas.height = 0;
@@ -914,6 +987,8 @@
       });
 
       colorInput.addEventListener('change', scheduleRender);
+      gridToggle.addEventListener('change', scheduleRender);
+      jitterToggle.addEventListener('change', scheduleRender);
       saveBtn.addEventListener('click', handleSave);
       shareBtn.addEventListener('click', handleShare);
       resetBtn.addEventListener('click', handleReset);
